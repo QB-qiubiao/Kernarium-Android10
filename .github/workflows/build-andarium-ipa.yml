@@ -22,15 +22,21 @@ jobs:
 
       - name: Install build tools
         run: |
-          brew install cmake ninja
+          brew install cmake ninja meson pkg-config
 
-      - name: Prepare dependencies (iOS device)
+      - name: Prepare and build iOS network dependencies
         run: |
-          UML_DEPENDENCY_PRODUCT=ios-device ./dependencies/prepare.sh
+          ./dependencies/prepare.sh --product ios-network
+          ./dependencies/build-ios-network.sh --platform ios
 
-      - name: Build UMLEmulator XCFramework
+      - name: Prepare and build Apple GPU dependencies (iOS)
         run: |
-          ./scripts/build-xcframework.sh
+          ./dependencies/prepare.sh --product apple-gpu-vulkan-experiment
+          ./dependencies/build-apple-gpu.sh --platform ios
+
+      - name: Package iOS frameworks (Android runtime)
+        run: |
+          ./Kernarium/scripts/package-ios-frameworks.sh --sdk device --runtimes android
 
       - name: Build unsigned Andarium IPA
         run: |
