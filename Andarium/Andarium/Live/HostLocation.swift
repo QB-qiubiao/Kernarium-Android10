@@ -21,6 +21,8 @@ final class HostLocation: LocationUpdates {
     let access: SystemLocationAccess
     private let makeManager: @MainActor () -> CLLocationManager
     private var reader: Reader?
+    private var mockTimer: Timer?
+    private weak var activeMockStream: LocationStream?
 
     init(
         access: SystemLocationAccess? = nil,
@@ -31,6 +33,23 @@ final class HostLocation: LocationUpdates {
     }
 
     func start(_ stream: LocationStream) {
+        if VirtualLocationStore.shared.isEnabled {
+            reader?.end()
+            reader = nil
+            mockTimer?.invalidate()
+            activeMockStream = stream
+            stream.deliver(VirtualLocationStore.shared.currentFix())
+            mockTimer = Timer.scheduledTimer(withTimeInterval: 2.0, repeats: true) { [weak self] _ in
+                Task { @MainActor in
+                    guard let self, VirtualLocationStore.shared.isEnabled, let s = self.activeMockStream else { return }
+                    s.deliver(VirtualLocationStore.shared.currentFix())
+                }
+            }
+            return
+        }
+        mockTimer?.invalidate()
+        mockTimer = nil
+        activeMockStream = nil
         if let reader, reader.stream === stream {
             reader.manager.startUpdatingLocation()
             return
@@ -41,11 +60,21 @@ final class HostLocation: LocationUpdates {
         reader.manager.startUpdatingLocation()
     }
 
+    func pushMockUpdate() {
+        guard VirtualLocationStore.shared.isEnabled, let activeMockStream else { return }
+        activeMockStream.deliver(VirtualLocationStore.shared.currentFix())
+    }
+
     func stop() {
+        mockTimer?.invalidate()
+        mockTimer = nil
         reader?.manager.stopUpdatingLocation()
     }
 
     func discard() {
+        mockTimer?.invalidate()
+        mockTimer = nil
+        activeMockStream = nil
         reader?.end()
         reader = nil
     }

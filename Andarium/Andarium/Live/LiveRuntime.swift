@@ -437,6 +437,11 @@ final class LiveRuntime: RuntimeDriver {
         // wanted (the model decides when); the path monitor calls back for a
         // change of the path alone.
         model.networkWatcher = NetworkAccessWatcher(source: SystemNetworkPathSource())
+        _ = VirtualCameraStore.shared
+        VirtualLocationStore.shared.onUpdate = { [weak self] in
+            self?.updateLocation()
+            self?.hostLocation.pushMockUpdate()
+        }
         model.location = LocationController(model: model, source: hostLocation.access) { [weak self] in
             self?.updateLocation()
         }
@@ -1864,9 +1869,12 @@ final class LiveRuntime: RuntimeDriver {
     /// a run does.
     private func updateLocation() {
         guard let model else { return }
+        let useVirtual = VirtualLocationStore.shared.isEnabled
         location.update(
-            enabled: model.locationShownOn, authorization: model.locationAuthorization,
-            foreground: active && !holdsGuestStill, running: normalRun)
+            enabled: useVirtual ? true : model.locationShownOn,
+            authorization: useVirtual ? .precise : model.locationAuthorization,
+            foreground: active && !holdsGuestStill,
+            running: normalRun)
     }
 
     // MARK: Bluetooth
