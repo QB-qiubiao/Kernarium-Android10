@@ -23,7 +23,9 @@
 #import <CoreMedia/CoreMedia.h>
 #import <CoreVideo/CoreVideo.h>
 #import <Foundation/Foundation.h>
+#import <CoreGraphics/CoreGraphics.h>
 #import <ImageIO/ImageIO.h>
+#import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
 #include <TargetConditionals.h>
 #include <sys/sysctl.h>
@@ -2990,6 +2992,277 @@ private:
     std::map<std::size_t, RunningCamera> cameras_;
 };
 
+
+std::optional<std::string> virtualCameraImagePath()
+{
+    if (const char* env = std::getenv("KERNARIUM_VIRTUAL_CAMERA_IMAGE")) {
+        if (env[0] != '\0' && [[NSFileManager defaultManager] fileExistsAtPath:@(env)]) {
+            return std::string(env);
+        }
+    }
+    NSString* saved = [[NSUserDefaults standardUserDefaults] stringForKey:@"virtualCameraImagePath"];
+    if (saved != nil && saved.length > 0 && [[NSFileManager defaultManager] fileExistsAtPath:saved]) {
+        return stringOf(saved);
+    }
+    return std::nullopt;
+}
+
+class PhotoOverrideSession final : public CameraSession {
+public:
+    PhotoOverrideSession(std::vector<Entry> entries, CameraSessionDelegate& delegate, std::string imagePath)
+        : entries_(std::move(entries))
+        , delegate_(delegate)
+        , imagePath_(std::move(imagePath))
+        , queue_(dispatch_queue_create("com.kernarium.photo-override-camera", DISPATCH_QUEUE_SERIAL))
+    {
+        loadSourceImage();
+    }
+
+    ~PhotoOverrideSession() override
+    {
+        stop();
+        if (sourceImage_ != nullptr) {
+            CGImageRelease(sourceImage_);
+            sourceImage_ = nullptr;
+        }
+    }
+
+    bool startVideo(std::size_t camera, std::uint32_t width, std::uint32_t height, std::uint32_t frameRate) override
+    {
+        if (camera >= entries_.size() || width == 0 || height == 0) return false;
+        stopVideo(camera);
+
+        auto nv12 = buildNv12(width, height);
+        if (!nv12) return false;
+
+        const std::uint32_t fps = std::clamp(frameRate, 1u, 30u);
+        const std::uint64_t intervalNs = 1000000000ull / fps;
+
+        dispatch_source_t timer = dispatch_source_create(DISPATCH_SOURCE_TYPE_TIMER, 0, 0, queue_);
+        if (timer == nullptr) return false;
+        dispatch_source_set_timer(timer, dispatch_time(DISPATCH_TIME_NOW, 0), intervalNs, intervalNs / 10);
+
+        CameraSessionDelegate* del = &delegate_;
+        std::atomic<bool>* stopped = &stopped_;
+        dispatch_source_set_event_handler(timer, ^{
+            if (stopped->load(std::memory_order_acquire)) return;
+            CameraFrame frame;
+            frame.width = nv12->width;
+            frame.height = nv12->height;
+            frame.luma = nv12->luma;
+            frame.lumaStride = nv12->width;
+            frame.chroma = nv12->chroma;
+            frame.chromaStride = nv12->width;
+            frame.owner = nv12;
+            frame.timestampNanoseconds = hostNow();
+            frame.exposure.activeCamera = static_cast<std::uint32_t>(camera);
+            frame.exposure.ae = CameraControlState::converged;
+            frame.exposure.af = CameraControlState::converged;
+            frame.exposure.awb = CameraControlState::converged;
+            del->cameraFrame(camera, std::move(frame));
+        });
+
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            timers_[camera] = timer;
+        }
+        dispatch_resume(timer);
+        return true;
+    }
+
+    void stopVideo(std::size_t camera) override
+    {
+        dispatch_source_t timer = nullptr;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            auto it = timers_.find(camera);
+            if (it != timers_.end()) {
+                timer = it->second;
+                timers_.erase(it);
+            }
+        }
+        if (timer != nullptr) {
+            dispatch_source_cancel(timer);
+        }
+    }
+
+    void apply(std::size_t camera, const CameraSettings& settings) override
+    {
+        (void)camera;
+        (void)settings;
+    }
+
+    bool takeStill(std::size_t camera, const CameraStillRequest& request) override
+    {
+        if (camera >= entries_.size()) return false;
+        const CameraStillRequest req = request;
+        CGImageRef img = sourceImage_;
+        if (img != nullptr) CGImageRetain(img);
+        CameraSessionDelegate* del = &delegate_;
+        dispatch_async(queue_, ^{
+            CameraStillResult result;
+            result.token = req.token;
+            if (img != nullptr && req.jpegWidth > 0 && req.jpegHeight > 0) {
+                result.jpeg = encodeJpeg(img, req.jpegWidth, req.jpegHeight, req.jpegQuality);
+                result.ok = !result.jpeg.empty();
+            } else {
+                result.ok = false;
+            }
+            if (img != nullptr) CGImageRelease(img);
+            del->cameraStill(camera, std::move(result));
+        });
+        return true;
+    }
+
+    void stop() override
+    {
+        stopped_.store(true, std::memory_order_release);
+        std::map<std::size_t, dispatch_source_t> oldTimers;
+        {
+            std::lock_guard<std::mutex> lock(mutex_);
+            oldTimers.swap(timers_);
+        }
+        for (auto& [cam, timer] : oldTimers) {
+            (void)cam;
+            if (timer != nullptr) dispatch_source_cancel(timer);
+        }
+    }
+
+private:
+    struct Nv12Buffer {
+        std::uint32_t width {};
+        std::uint32_t height {};
+        std::vector<std::uint8_t> luma;
+        std::vector<std::uint8_t> chroma;
+    };
+
+    void loadSourceImage()
+    {
+        @autoreleasepool {
+            NSURL* url = [NSURL fileURLWithPath:@(imagePath_.c_str())];
+            CGImageSourceRef src = CGImageSourceCreateWithURL((__bridge CFURLRef)url, nullptr);
+            if (src != nullptr) {
+                sourceImage_ = CGImageSourceCreateImageAtIndex(src, 0, nullptr);
+                CFRelease(src);
+            }
+        }
+    }
+
+    static std::vector<std::uint8_t> renderRgbaAspectFill(CGImageRef src, std::uint32_t dstW, std::uint32_t dstH)
+    {
+        if (src == nullptr || dstW == 0 || dstH == 0) return {};
+        std::vector<std::uint8_t> rgba(std::size_t(dstW) * dstH * 4, 0);
+        @autoreleasepool {
+            CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+            CGContextRef ctx = CGBitmapContextCreate(
+                rgba.data(), dstW, dstH, 8, std::size_t(dstW) * 4, space,
+                CGBitmapInfo(kCGImageAlphaNoneSkipLast) | kCGBitmapByteOrderDefault);
+            CGColorSpaceRelease(space);
+            if (ctx == nullptr) return {};
+            const double srcW = static_cast<double>(CGImageGetWidth(src));
+            const double srcH = static_cast<double>(CGImageGetHeight(src));
+            const double scale = std::max(double(dstW) / std::max(srcW, 1.0), double(dstH) / std::max(srcH, 1.0));
+            const double drawW = srcW * scale;
+            const double drawH = srcH * scale;
+            const CGRect rect = CGRectMake((double(dstW) - drawW) * 0.5, (double(dstH) - drawH) * 0.5, drawW, drawH);
+            CGContextSetInterpolationQuality(ctx, kCGInterpolationHigh);
+            CGContextDrawImage(ctx, rect, src);
+            CGContextRelease(ctx);
+        }
+        return rgba;
+    }
+
+    std::shared_ptr<Nv12Buffer> buildNv12(std::uint32_t width, std::uint32_t height)
+    {
+        const std::uint32_t evenW = width & ~1u;
+        const std::uint32_t evenH = height & ~1u;
+        if (evenW == 0 || evenH == 0) return nullptr;
+        auto rgba = renderRgbaAspectFill(sourceImage_, evenW, evenH);
+        if (rgba.empty()) return nullptr;
+
+        auto buf = std::make_shared<Nv12Buffer>();
+        buf->width = evenW;
+        buf->height = evenH;
+        buf->luma.resize(std::size_t(evenW) * evenH);
+        buf->chroma.resize(std::size_t(evenW) * (evenH / 2));
+
+        for (std::uint32_t y = 0; y < evenH; ++y) {
+            for (std::uint32_t x = 0; x < evenW; ++x) {
+                const auto* px = &rgba[(std::size_t(y) * evenW + x) * 4];
+                const double r = px[0];
+                const double g = px[1];
+                const double b = px[2];
+                const double yy = std::clamp(0.2126 * r + 0.7152 * g + 0.0722 * b, 0.0, 255.0);
+                buf->luma[std::size_t(y) * evenW + x] = static_cast<std::uint8_t>(yy + 0.5);
+                if ((y & 1u) == 0 && (x & 1u) == 0) {
+                    const double cb = std::clamp(-0.1146 * r - 0.3854 * g + 0.5000 * b + 128.0, 0.0, 255.0);
+                    const double cr = std::clamp(0.5000 * r - 0.4542 * g - 0.0458 * b + 128.0, 0.0, 255.0);
+                    const std::size_t uvIdx = std::size_t(y / 2) * evenW + x;
+                    buf->chroma[uvIdx] = static_cast<std::uint8_t>(cb + 0.5);
+                    buf->chroma[uvIdx + 1] = static_cast<std::uint8_t>(cr + 0.5);
+                }
+            }
+        }
+        return buf;
+    }
+
+    static std::vector<std::uint8_t> encodeJpeg(CGImageRef src, std::uint32_t width, std::uint32_t height, unsigned quality)
+    {
+        auto rgba = renderRgbaAspectFill(src, width, height);
+        if (rgba.empty()) return {};
+        std::vector<std::uint8_t> result;
+        @autoreleasepool {
+            CGColorSpaceRef space = CGColorSpaceCreateWithName(kCGColorSpaceSRGB);
+            CGContextRef ctx = CGBitmapContextCreate(
+                rgba.data(), width, height, 8, std::size_t(width) * 4, space,
+                CGBitmapInfo(kCGImageAlphaNoneSkipLast) | kCGBitmapByteOrderDefault);
+            CGColorSpaceRelease(space);
+            if (ctx == nullptr) return {};
+            CGImageRef scaled = CGBitmapContextCreateImage(ctx);
+            CGContextRelease(ctx);
+            if (scaled == nullptr) return {};
+
+            NSMutableData* data = [NSMutableData data];
+            CGImageDestinationRef dest = CGImageDestinationCreateWithData(
+                (__bridge CFMutableDataRef)data, (__bridge CFStringRef)UTTypeJPEG.identifier, 1, nullptr);
+            if (dest != nullptr) {
+                NSMutableDictionary* props = [@{
+                    (__bridge NSString*)kCGImageDestinationLossyCompressionQuality:
+                        @(std::clamp(quality, 1u, 100u) / 100.0),
+                } mutableCopy];
+                NSUserDefaults* defaults = [NSUserDefaults standardUserDefaults];
+                if ([defaults boolForKey:@"virtualLocationEnabled"]) {
+                    const double lat = [defaults doubleForKey:@"virtualLocationWgs84Lat"];
+                    const double lon = [defaults doubleForKey:@"virtualLocationWgs84Lon"];
+                    props[(__bridge NSString*)kCGImagePropertyGPSDictionary] = @{
+                        (__bridge NSString*)kCGImagePropertyGPSLatitude: @(std::abs(lat)),
+                        (__bridge NSString*)kCGImagePropertyGPSLatitudeRef: (lat >= 0.0 ? @"N" : @"S"),
+                        (__bridge NSString*)kCGImagePropertyGPSLongitude: @(std::abs(lon)),
+                        (__bridge NSString*)kCGImagePropertyGPSLongitudeRef: (lon >= 0.0 ? @"E" : @"W"),
+                    };
+                }
+                CGImageDestinationAddImage(dest, scaled, (__bridge CFDictionaryRef)props);
+                if (CGImageDestinationFinalize(dest)) {
+                    const auto* bytes = static_cast<const std::uint8_t*>(data.bytes);
+                    result.assign(bytes, bytes + data.length);
+                }
+                CFRelease(dest);
+            }
+            CGImageRelease(scaled);
+        }
+        return result;
+    }
+
+    std::vector<Entry> entries_;
+    CameraSessionDelegate& delegate_;
+    std::string imagePath_;
+    dispatch_queue_t queue_;
+    CGImageRef sourceImage_ {nullptr};
+    std::mutex mutex_;
+    std::map<std::size_t, dispatch_source_t> timers_;
+    std::atomic<bool> stopped_ {false};
+};
+
 class AppleCamera final : public Camera {
 public:
     // Discovery calls the platform, which can raise where a host lacks what the build assumes (an iPad app on a Mac
@@ -3058,6 +3331,9 @@ public:
     std::unique_ptr<CameraSession> openSession(CameraSessionDelegate& delegate) override
     {
         if (entries_.empty()) return nullptr;
+        if (auto imagePath = virtualCameraImagePath()) {
+            return std::make_unique<PhotoOverrideSession>(entries_, delegate, *imagePath);
+        }
         // The system's answer is read, never asked for: a session is the one
         // act that starts the capture indicator, and only a granted app may.
         if ([AVCaptureDevice authorizationStatusForMediaType:AVMediaTypeVideo] != AVAuthorizationStatusAuthorized)
