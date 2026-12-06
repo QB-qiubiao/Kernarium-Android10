@@ -35,9 +35,18 @@ jobs:
           ./dependencies/prepare.sh --product apple-gpu-vulkan-experiment
           ./dependencies/build-apple-gpu.sh --platform ios
 
+      - name: Build Kernarium Android runtime
+        run: |
+          cmake --preset kernarium-ios-device-android
+          cmake --build --preset kernarium-ios-device-android --target KernariumRuntime uml_host_battery architecture-audit
+
       - name: Package iOS frameworks (Android runtime)
         run: |
           ./Kernarium/scripts/package-ios-frameworks.sh --sdk device --runtimes android
+
+      - name: Prepare system directory placeholder
+        run: |
+          mkdir -p .build/andarium-system
 
       - name: Build unsigned Andarium IPA
         run: |
