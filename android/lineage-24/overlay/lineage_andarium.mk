@@ -170,11 +170,30 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES_EXCLUDE += \
     device/google/cuttlefish/shared/bluetooth/excluded_hardware.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/bluetooth_excluded_hardware.xml
 
-PRODUCT_NAME := lineage_andarium
-PRODUCT_DEVICE := andarium
-PRODUCT_BRAND := Andarium
-PRODUCT_MANUFACTURER := Kernarium
-PRODUCT_MODEL := Andarium Virtual Device
+PRODUCT_NAME := iPhone18_3
+PRODUCT_DEVICE := iPhone18_3
+PRODUCT_BRAND := Apple
+PRODUCT_MANUFACTURER := Apple
+PRODUCT_MODEL := iPhone18,3
+
+PRODUCT_PROPERTY_OVERRIDES += \
+    ro.product.model=iPhone18,3 \
+    ro.product.brand=Apple \
+    ro.product.name=iPhone18,3 \
+    ro.product.device=iPhone18,3 \
+    ro.product.manufacturer=Apple \
+    ro.board.platform=t8150 \
+    ro.hardware=V57AP \
+    ro.serialno=G74C7XL766 \
+    ro.boot.serialno=G74C7XL766 \
+    persist.sys.timezone=Asia/Shanghai \
+    gsm.sim.operator.numeric=46001 \
+    gsm.sim.operator.alpha=CHN-UNICOM \
+    gsm.operator.numeric=46001 \
+    gsm.operator.alpha=CHN-UNICOM \
+    persist.radio.imei=358474841757599 \
+    persist.radio.imei1=358474841757599 \
+    persist.radio.imei2=358474841957413
 
 # LineageOS makes its debug variant not debuggable (any non-empty value of this
 # variable counts as set) and always demands ADB authorization. The diagnostics

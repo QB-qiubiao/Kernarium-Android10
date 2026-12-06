@@ -5,7 +5,6 @@ import CoreLocation
 import PhotosUI
 import SwiftUI
 import UIKit
-import WebKit
 
 // MARK: - Coordinate Conversion (BD-09 <-> GCJ-02 <-> WGS-84)
 
@@ -40,7 +39,7 @@ enum CoordinateTransform {
         return gcj02ToWgs84(latitude: gcj.latitude, longitude: gcj.longitude)
     }
 
-    /// Converts WGS-84 to Baidu BD-09 for displaying on Baidu Map.
+    /// Converts WGS-84 to Baidu BD-09.
     static func wgs84ToBd09(latitude: Double, longitude: Double) -> (latitude: Double, longitude: Double) {
         let gcj = wgs84ToGcj02(latitude: latitude, longitude: longitude)
         let z = sqrt(gcj.longitude * gcj.longitude + gcj.latitude * gcj.latitude) + 0.00002 * sin(gcj.latitude * xPi)
@@ -48,7 +47,7 @@ enum CoordinateTransform {
         return (z * sin(theta) + 0.006, z * cos(theta) + 0.0065)
     }
 
-    private static func wgs84ToGcj02(latitude: Double, longitude: Double) -> (latitude: Double, longitude: Double) {
+    static func wgs84ToGcj02(latitude: Double, longitude: Double) -> (latitude: Double, longitude: Double) {
         if outOfChina(latitude: latitude, longitude: longitude) {
             return (latitude, longitude)
         }
@@ -100,7 +99,6 @@ final class VirtualLocationStore {
         static let enabled = "virtualLocationEnabled"
         static let latitude = "virtualLocationWgs84Lat"
         static let longitude = "virtualLocationWgs84Lon"
-        static let baiduAk = "virtualLocationBaiduAk"
     }
 
     var isEnabled: Bool {
@@ -123,13 +121,6 @@ final class VirtualLocationStore {
         }
     }
 
-    /// Optional Baidu Map JavaScript API AK (if empty, uses coordinate input + OpenStreetMap/fallback view).
-    var baiduAk: String {
-        didSet {
-            UserDefaults.standard.set(baiduAk, forKey: Keys.baiduAk)
-        }
-    }
-
     @ObservationIgnored var onUpdate: (@MainActor () -> Void)?
 
     private init() {
@@ -143,7 +134,14 @@ final class VirtualLocationStore {
             self.latitude = 39.9087
             self.longitude = 116.3975
         }
-        self.baiduAk = defaults.string(forKey: Keys.baiduAk) ?? ""
+    }
+
+    func setGcj02Coordinate(latitude gcjLat: Double, longitude gcjLon: Double) {
+        let wgs = CoordinateTransform.gcj02ToWgs84(latitude: gcjLat, longitude: gcjLon)
+        self.latitude = wgs.latitude
+        self.longitude = wgs.longitude
+        self.isEnabled = true
+        onUpdate?()
     }
 
     func setBaiduCoordinate(latitude bdLat: Double, longitude bdLon: Double) {
@@ -239,6 +237,36 @@ final class VirtualCameraStore {
         }
     }
 
+    /// Rotates the virtual photo 90 degrees clockwise and updates the active camera buffer.
+    func rotateClockwise() -> Bool {
+        guard let current = previewImage else { return false }
+        let rotated = rotateImage(current, byRadians: .pi / 2)
+        guard let jpegData = rotated.jpegData(compressionQuality: 0.92) else { return false }
+        let url = photoStorageURL()
+        do {
+            try jpegData.write(to: url, options: .atomic)
+            self.imagePath = url.path
+            return true
+        } catch {
+            return false
+        }
+    }
+
+    /// Rotates the virtual photo 90 degrees counter-clockwise and updates the active camera buffer.
+    func rotateCounterClockwise() -> Bool {
+        guard let current = previewImage else { return false }
+        let rotated = rotateImage(current, byRadians: -.pi / 2)
+        guard let jpegData = rotated.jpegData(compressionQuality: 0.92) else { return false }
+        let url = photoStorageURL()
+        do {
+            try jpegData.write(to: url, options: .atomic)
+            self.imagePath = url.path
+            return true
+        } catch {
+            return false
+        }
+    }
+
     func clearPhoto() {
         if let imagePath {
             try? FileManager.default.removeItem(atPath: imagePath)
@@ -272,198 +300,42 @@ final class VirtualCameraStore {
             image.draw(in: CGRect(origin: .zero, size: image.size))
         }
     }
-}
 
-// MARK: - Baidu Map Picker (WKWebView + Coordinate Input)
+    private func rotateImage(_ image: UIImage, byRadians radians: CGFloat) -> UIImage {
+        var newSize = CGRect(origin: .zero, size: image.size)
+            .applying(CGAffineTransform(rotationAngle: radians)).integral.size
+        newSize.width = floor(abs(newSize.width))
+        newSize.height = floor(abs(newSize.height))
 
-struct BaiduMapWebView: UIViewRepresentable {
-    let baiduAk: String
-    let initialBdLat: Double
-    let initialBdLon: Double
-    let onSelectCoordinate: @MainActor (Double, Double) -> Void
-
-    func makeCoordinator() -> Coordinator {
-        Coordinator(onSelectCoordinate: onSelectCoordinate)
-    }
-
-    func makeUIView(context: Context) -> WKWebView {
-        let config = WKWebViewConfiguration()
-        let userContentController = WKUserContentController()
-        userContentController.add(context.coordinator, name: "coordPicked")
-        config.userContentController = userContentController
-        let webView = WKWebView(frame: .zero, configuration: config)
-        webView.scrollView.isScrollEnabled = false
-        loadMap(in: webView)
-        return webView
-    }
-
-    func updateUIView(_ webView: WKWebView, context: Context) {
-        if context.coordinator.lastAk != baiduAk {
-            context.coordinator.lastAk = baiduAk
-            loadMap(in: webView)
-        }
-    }
-
-    private func loadMap(in webView: WKWebView) {
-        let ak = baiduAk.trimmingCharacters(in: .whitespacesAndNewlines)
-        let html: String
-        if !ak.isEmpty {
-            html = """
-            <!DOCTYPE html>
-            <html>
-            <head>
-              <meta charset="utf-8" />
-              <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
-              <style>html, body, #map { width: 100%; height: 100%; margin: 0; padding: 0; }</style>
-              <script src="https://api.map.baidu.com/api?v=3.0&ak=\(ak)"></script>
-            </head>
-            <body>
-              <div id="map"></div>
-              <script>
-                var map = new BMap.Map("map");
-                var point = new BMap.Point(\(initialBdLon), \(initialBdLat));
-                map.centerAndZoom(point, 15);
-                map.enableScrollWheelZoom(true);
-                var marker = new BMap.Marker(point);
-                map.addOverlay(marker);
-                map.addEventListener("click", function(e) {
-                  map.clearOverlays();
-                  var pt = new BMap.Point(e.point.lng, e.point.lat);
-                  map.addOverlay(new BMap.Marker(pt));
-                  window.webkit.messageHandlers.coordPicked.postMessage({ lat: e.point.lat, lng: e.point.lng });
-                });
-              </script>
-            </body>
-            </html>
-            """
-        } else {
-            html = """
-            <!DOCTYPE html>
-            <html>
-            <head>
-              <meta charset="utf-8" />
-              <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-              <style>
-                body { font-family: -apple-system, sans-serif; display: flex; flex-direction: column;
-                       align-items: center; justify-content: center; height: 100vh; margin: 0;
-                       background: #f5f5f7; color: #333; padding: 20px; text-align: center; }
-                .card { background: white; border-radius: 14px; padding: 18px; box-shadow: 0 2px 10px rgba(0,0,0,0.06); }
-                h3 { margin: 0 0 8px 0; font-size: 16px; }
-                p { margin: 0; font-size: 13px; color: #666; line-height: 1.5; }
-              </style>
-            </head>
-            <body>
-              <div class="card">
-                <h3>百度地图选点</h3>
-                <p>在下方填写你的百度地图 Web JS API AK 后即可加载交互式地图；<br/>也可以直接在下方输入百度坐标（BD-09）并点击确定。</p>
-              </div>
-            </body>
-            </html>
-            """
-        }
-        webView.loadHTMLString(html, baseURL: URL(string: "https://api.map.baidu.com"))
-    }
-
-    final class Coordinator: NSObject, WKScriptMessageHandler {
-        var lastAk: String = ""
-        let onSelectCoordinate: @MainActor (Double, Double) -> Void
-
-        init(onSelectCoordinate: @escaping @MainActor (Double, Double) -> Void) {
-            self.onSelectCoordinate = onSelectCoordinate
-        }
-
-        func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage) {
-            guard message.name == "coordPicked",
-                  let dict = message.body as? [String: Any],
-                  let lat = dict["lat"] as? Double,
-                  let lng = dict["lng"] as? Double
-            else { return }
-            Task { @MainActor in
-                onSelectCoordinate(lat, lng)
-            }
-        }
-    }
-}
-
-struct BaiduMapPickerSheet: View {
-    @Environment(\.dismiss) private var dismiss
-    @State private var store = VirtualLocationStore.shared
-    @State private var bdLatText: String = ""
-    @State private var bdLonText: String = ""
-    @State private var akText: String = ""
-
-    var body: some View {
-        NavigationStack {
-            VStack(spacing: 0) {
-                let initialBd = CoordinateTransform.wgs84ToBd09(latitude: store.latitude, longitude: store.longitude)
-                BaiduMapWebView(
-                    baiduAk: store.baiduAk,
-                    initialBdLat: initialBd.latitude,
-                    initialBdLon: initialBd.longitude
-                ) { lat, lon in
-                    bdLatText = String(format: "%.6f", lat)
-                    bdLonText = String(format: "%.6f", lon)
-                }
-                .frame(maxWidth: .infinity, maxHeight: .infinity)
-
-                Form {
-                    Section("百度坐标 (BD-09) — 自动转为 WGS-84") {
-                        HStack {
-                            Text("纬度")
-                            TextField("39.915", text: $bdLatText)
-                                .keyboardType(.decimalPad)
-                                .multilineTextAlignment(.trailing)
-                        }
-                        HStack {
-                            Text("经度")
-                            TextField("116.404", text: $bdLonText)
-                                .keyboardType(.decimalPad)
-                                .multilineTextAlignment(.trailing)
-                        }
-                    }
-                    Section("百度地图 AK（可选）") {
-                        TextField("输入百度地图浏览器端 AK", text: $akText)
-                            .autocorrectionDisabled()
-                            .textInputAutocapitalization(.never)
-                        Button("应用 AK 并刷新地图") {
-                            store.baiduAk = akText.trimmingCharacters(in: .whitespacesAndNewlines)
-                        }
-                    }
-                }
-                .frame(height: 250)
-            }
-            .navigationTitle("虚拟定位选点")
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                ToolbarItem(placement: .cancellationAction) {
-                    Button("取消") { dismiss() }
-                }
-                ToolbarItem(placement: .confirmationAction) {
-                    Button("确定") {
-                        if let lat = Double(bdLatText), let lon = Double(bdLonText) {
-                            store.setBaiduCoordinate(latitude: lat, longitude: lon)
-                        }
-                        dismiss()
-                    }
-                }
-            }
-            .onAppear {
-                let bd = CoordinateTransform.wgs84ToBd09(latitude: store.latitude, longitude: store.longitude)
-                bdLatText = String(format: "%.6f", bd.latitude)
-                bdLonText = String(format: "%.6f", bd.longitude)
-                akText = store.baiduAk
-            }
+        let renderer = UIGraphicsImageRenderer(size: newSize)
+        return renderer.image { context in
+            let cgContext = context.cgContext
+            cgContext.translateBy(x: newSize.width / 2, y: newSize.height / 2)
+            cgContext.rotate(by: radians)
+            image.draw(in: CGRect(x: -image.size.width / 2, y: -image.size.height / 2, width: image.size.width, height: image.size.height))
         }
     }
 }
 
 // MARK: - Settings Section (Shared between Home & In-Session Settings)
 
+enum CoordinateInputType: String, CaseIterable, Identifiable {
+    case wgs84 = "GPS标准 (WGS-84)"
+    case gcj02 = "高德/腾讯 (GCJ-02)"
+    case bd09 = "百度坐标 (BD-09)"
+
+    var id: String { rawValue }
+}
+
 struct VirtualGpsCameraSection: View {
     @State private var locationStore = VirtualLocationStore.shared
     @State private var cameraStore = VirtualCameraStore.shared
-    @State private var showingMapPicker = false
     @State private var selectedPhotoItem: PhotosPickerItem?
+
+    @State private var coordType: CoordinateInputType = .gcj02
+    @State private var latText: String = ""
+    @State private var lonText: String = ""
+    @State private var appliedMessage: String = ""
 
     var body: some View {
         Section {
@@ -471,20 +343,54 @@ struct VirtualGpsCameraSection: View {
                 Label("虚拟定位 (GPS)", systemImage: "location.viewfinder")
             }
 
-            Button {
-                showingMapPicker = true
-            } label: {
+            if locationStore.isEnabled {
+                Picker("坐标系", selection: $coordType) {
+                    ForEach(CoordinateInputType.allCases) { type in
+                        Text(type.rawValue).tag(type)
+                    }
+                }
+                .pickerStyle(.menu)
+
                 HStack {
-                    Text("设置模拟坐标（百度地图）")
+                    Text("纬度")
+                        .frame(width: 45, alignment: .leading)
+                    TextField("例如: 39.9087", text: $latText)
+                        .keyboardType(.numbersAndPunctuation)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                }
+
+                HStack {
+                    Text("经度")
+                        .frame(width: 45, alignment: .leading)
+                    TextField("例如: 116.3975", text: $lonText)
+                        .keyboardType(.numbersAndPunctuation)
+                        .autocorrectionDisabled()
+                        .textInputAutocapitalization(.never)
+                }
+
+                HStack {
+                    Button("应用此坐标") {
+                        applyCoordinates()
+                    }
+                    .buttonStyle(.borderedProminent)
+
                     Spacer()
-                    Text(String(format: "%.4f, %.4f", locationStore.latitude, locationStore.longitude))
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
+
+                    if !appliedMessage.isEmpty {
+                        Text(appliedMessage)
+                            .font(.caption)
+                            .foregroundStyle(.green)
+                    } else {
+                        Text(String(format: "当前WGS: %.4f, %.4f", locationStore.latitude, locationStore.longitude))
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                    }
                 }
             }
 
             Toggle(isOn: $cameraStore.isEnabled) {
-                Label("虚拟相机（相册图片）", systemImage: "photo.on.rectangle")
+                Label("虚拟相机（模拟拍照）", systemImage: "photo.on.rectangle")
             }
             .disabled(cameraStore.imagePath == nil)
 
@@ -496,13 +402,40 @@ struct VirtualGpsCameraSection: View {
                         Image(uiImage: uiImage)
                             .resizable()
                             .scaledToFill()
-                            .frame(width: 36, height: 36)
+                            .frame(width: 40, height: 40)
                             .clipShape(RoundedRectangle(cornerRadius: 6))
                     }
                 }
             }
 
-            if cameraStore.imagePath != nil {
+            if cameraStore.previewImage != nil {
+                VStack(alignment: .leading, spacing: 8) {
+                    Text("旋转照片（解决拍照被自动翻转90度问题）：")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+
+                    HStack(spacing: 12) {
+                        Button {
+                            if cameraStore.rotateClockwise() {
+                                appliedMessage = "已顺时针旋转90°"
+                            }
+                        } label: {
+                            Label("顺时针90°", systemImage: "rotate.right")
+                        }
+                        .buttonStyle(.bordered)
+
+                        Button {
+                            if cameraStore.rotateCounterClockwise() {
+                                appliedMessage = "已逆时针旋转90°"
+                            }
+                        } label: {
+                            Label("逆时针90°", systemImage: "rotate.left")
+                        }
+                        .buttonStyle(.bordered)
+                    }
+                }
+                .padding(.vertical, 4)
+
                 Button("清除虚拟图片", role: .destructive) {
                     cameraStore.clearPhoto()
                     selectedPhotoItem = nil
@@ -511,10 +444,10 @@ struct VirtualGpsCameraSection: View {
         } header: {
             Text("虚拟定位与虚拟相机")
         } footer: {
-            Text("开启虚拟定位后，Android 客户机（含微信）将直接接收纠偏后的模拟坐标；开启虚拟相机并选择图片后，拍照与取景将输出所选照片（新开启相机或重启应用时生效）。")
+            Text("【虚拟定位】：直接输入坐标即可生效，无需打开地图。<br/>【虚拟相机】：如果 App 拍照发现照片被旋转了90度，请点击上方「顺时针/逆时针90°」校正方向。")
         }
-        .sheet(isPresented: $showingMapPicker) {
-            BaiduMapPickerSheet()
+        .onAppear {
+            syncInitialCoordinates()
         }
         .onChange(of: selectedPhotoItem) { _, newItem in
             guard let newItem else { return }
@@ -524,5 +457,39 @@ struct VirtualGpsCameraSection: View {
                 }
             }
         }
+    }
+
+    private func syncInitialCoordinates() {
+        switch coordType {
+        case .wgs84:
+            latText = String(format: "%.6f", locationStore.latitude)
+            lonText = String(format: "%.6f", locationStore.longitude)
+        case .gcj02:
+            let gcj = CoordinateTransform.wgs84ToGcj02(latitude: locationStore.latitude, longitude: locationStore.longitude)
+            latText = String(format: "%.6f", gcj.latitude)
+            lonText = String(format: "%.6f", gcj.longitude)
+        case .bd09:
+            let bd = CoordinateTransform.wgs84ToBd09(latitude: locationStore.latitude, longitude: locationStore.longitude)
+            latText = String(format: "%.6f", bd.latitude)
+            lonText = String(format: "%.6f", bd.longitude)
+        }
+    }
+
+    private func applyCoordinates() {
+        guard let lat = Double(latText.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let lon = Double(lonText.trimmingCharacters(in: .whitespacesAndNewlines)) else {
+            appliedMessage = "坐标格式错误"
+            return
+        }
+
+        switch coordType {
+        case .wgs84:
+            locationStore.setWgs84Coordinate(latitude: lat, longitude: lon)
+        case .gcj02:
+            locationStore.setGcj02Coordinate(latitude: lat, longitude: lon)
+        case .bd09:
+            locationStore.setBaiduCoordinate(latitude: lat, longitude: lon)
+        }
+        appliedMessage = "坐标已生效！"
     }
 }

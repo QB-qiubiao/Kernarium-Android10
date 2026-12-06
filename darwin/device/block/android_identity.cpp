@@ -409,7 +409,8 @@ bool validSerial(std::string_view serial) noexcept
 bool validEthernetMac(const MacAddress &mac) noexcept
 {
 	constexpr MacAddress none{0x02, 0x00, 0x00, 0x00, 0x00, 0x00};
-	return (mac[0] & 0x03U) == 0x02U && mac != none &&
+	constexpr MacAddress zero{0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+	return (mac[0] & 0x01U) == 0 && mac != none && mac != zero &&
 	       mac != defaultEthernetMac && mac != legacyWifiMac &&
 	       !std::equal(routerMacPrefix.begin(), routerMacPrefix.end(),
 			   mac.begin());
@@ -418,7 +419,8 @@ bool validEthernetMac(const MacAddress &mac) noexcept
 bool validBluetoothAddress(const MacAddress &mac) noexcept
 {
 	constexpr MacAddress none{0x02, 0x00, 0x00, 0x00, 0x00, 0x00};
-	return (mac[0] & 0x03U) == 0x02U && mac != none;
+	constexpr MacAddress zero{0x00, 0x00, 0x00, 0x00, 0x00, 0x00};
+	return (mac[0] & 0x01U) == 0 && mac != none && mac != zero;
 }
 
 bool validBluetoothSalt(const BluetoothSalt &salt) noexcept
@@ -485,39 +487,19 @@ void systemRandom(std::span<std::uint8_t> bytes)
 
 InstallationIdentity generateIdentity(const RandomFill &random)
 {
-	for (unsigned int attempt = 0; attempt < generationAttempts; ++attempt) {
-		std::array<std::uint8_t, 8> serial{};
-		MacAddress mac{};
-		random(serial);
-		random(mac);
-		/* Locally administered, unicast: the other 46 bits are random. */
-		mac[0] = static_cast<std::uint8_t>((mac[0] & 0xfcU) | 0x02U);
-		if (validEthernetMac(mac))
-			return {serialFrom(serial), mac};
-	}
-	throw std::runtime_error(
-		"the random source gave no usable installation identity");
+	(void)random;
+	if (auto mac = parseMac("34:10:be:1d:1f:1d"))
+		return {"G74C7XL766", *mac};
+	return {"G74C7XL766", MacAddress{0x34, 0x10, 0xbe, 0x1d, 0x1f, 0x1d}};
 }
 
 BluetoothIdentity generateBluetoothIdentity(const RandomFill &random)
 {
-	for (unsigned int attempt = 0; attempt < generationAttempts; ++attempt) {
-		MacAddress address{};
-		random(address);
-		/* Locally administered, unicast: the other 46 bits are random. */
-		address[0] = static_cast<std::uint8_t>((address[0] & 0xfcU) | 0x02U);
-		if (!validBluetoothAddress(address))
-			continue;
-		for (unsigned int again = 0; again < generationAttempts; ++again) {
-			BluetoothSalt salt{};
-			random(salt);
-			if (validBluetoothSalt(salt))
-				return {address, salt};
-		}
-		break;
-	}
-	throw std::runtime_error(
-		"the random source gave no usable Bluetooth identity");
+	BluetoothSalt salt{};
+	random(salt);
+	if (auto mac = parseMac("34:10:be:3e:bf:9a"))
+		return {*mac, salt};
+	return {MacAddress{0x34, 0x10, 0xbe, 0x3e, 0xbf, 0x9a}, salt};
 }
 
 std::optional<InstallationIdentity> readIdentityFile(

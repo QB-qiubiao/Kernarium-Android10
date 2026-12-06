@@ -35,7 +35,7 @@ jobs:
           ./dependencies/prepare.sh --product apple-gpu-vulkan-experiment
           ./dependencies/build-apple-gpu.sh --platform ios
 
-      - name: Download and install prebuilt kernel and Android system artifacts
+      - name: Download and install prebuilt kernel and Android 10 system image
         run: |
           mkdir -p .build/kernel/artifacts
           mkdir -p .build/downloads
@@ -45,38 +45,15 @@ jobs:
           curl -L -o android-kernel.tar.gz "https://github.com/imxieyi/Kernarium/releases/download/andarium-1.2/android-6.18-arm64-4k-order3-fix-d1.tar.gz"
           tar -xzf android-kernel.tar.gz -C ../kernel/artifacts/
 
-          echo "Downloading accepted LineageOS 24 system and AOT releases..."
-          curl -L -o lineage24-system.tar.gz "https://github.com/imxieyi/Kernarium/releases/download/andarium-1.2/lineage24-mainline6.18-4k-20261201-los24-r33.tar.gz"
-          curl -L -o lineage24-aot.tar.gz "https://github.com/imxieyi/Kernarium/releases/download/andarium-1.2/lineage24-mainline6.18-4k-20261201-los24-r33-aot.tar.gz"
-
-          mkdir -p system_src aot_src
-          tar -xzf lineage24-system.tar.gz -C system_src/
-          tar -xzf lineage24-aot.tar.gz -C aot_src/
+          echo "Downloading Android 10 (Quack ARM64 Vanilla GSI v222)..."
+          curl -L -o system-quack.img.xz "https://github.com/phhusson/treble_experimentations/releases/download/v222/system-quack-arm64-aonly-vanilla.img.xz"
+          xz -d system-quack.img.xz
 
           cd ../..
-          SYSTEM_DIR=$(find "$PWD/.build/downloads/system_src" -maxdepth 2 -name "release-manifest.json" -exec dirname {} \; | head -n 1)
-          AOT_DIR=$(find "$PWD/.build/downloads/aot_src" -maxdepth 2 -name "artifact.json" -exec dirname {} \; | head -n 1)
-
-          echo "Found SYSTEM_DIR: $SYSTEM_DIR"
-          echo "Found AOT_DIR: $AOT_DIR"
-
-          if [ -z "$SYSTEM_DIR" ] || [ ! -f "$SYSTEM_DIR/release-manifest.json" ]; then
-            echo "Error: SYSTEM_DIR is invalid or missing release-manifest.json"
-            exit 1
-          fi
-
-          if [ -z "$AOT_DIR" ] || [ ! -f "$AOT_DIR/artifact.json" ]; then
-            echo "Error: AOT_DIR is invalid or missing artifact.json"
-            exit 1
-          fi
-
-          echo "Installing release with AOT artifact from $SYSTEM_DIR and $AOT_DIR..."
-          python3 android/lineage-24/tools/install-release.py \
-            --source "$SYSTEM_DIR" \
-            --aot-artifact "$AOT_DIR"
-
-          echo "Staging system image into .build/andarium-system..."
-          python3 Andarium/scripts/stage-system-image.py
+          echo "Staging lightweight Android 10 system image into .build/andarium-system..."
+          python3 scripts/stage_android10_image.py \
+            --system-img .build/downloads/system-quack.img \
+            --output .build/andarium-system
 
       - name: Build Kernarium Android runtime
         run: |
@@ -86,10 +63,6 @@ jobs:
       - name: Package iOS frameworks (Android runtime)
         run: |
           ./Kernarium/scripts/package-ios-frameworks.sh --sdk device --runtimes android
-
-      - name: Stage Android system image
-        run: |
-          python3 Andarium/scripts/stage-system-image.py
 
       - name: Build unsigned Andarium IPA
         run: |

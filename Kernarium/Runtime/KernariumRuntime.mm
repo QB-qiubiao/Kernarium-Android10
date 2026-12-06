@@ -1463,6 +1463,9 @@ void appendKernelCommandLine(
     /* Android init imports this as ro.boot.serialno and ro.serialno. */
     if (serial)
         arguments.emplace_back(uml::android::serialArgument(*serial));
+    else
+        arguments.emplace_back("androidboot.serialno=G74C7XL766");
+    arguments.emplace_back("androidboot.hardware=V57AP");
 }
 
 #endif
