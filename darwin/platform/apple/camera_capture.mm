@@ -26,11 +26,18 @@
 #import <CoreGraphics/CoreGraphics.h>
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
+#include <dlfcn.h>
 
 #if TARGET_OS_IOS
-extern "C" {
-extern AVCaptureDeviceType const AVCaptureDeviceTypeBuiltInOuterUltraWideCamera __attribute__((weak_import));
-extern AVCaptureDeviceType const AVCaptureDeviceTypeBuiltInInnerUltraWideCamera __attribute__((weak_import));
+namespace {
+AVCaptureDeviceType getBuiltInOuterUltraWideCamera() {
+    static AVCaptureDeviceType const* ptr = reinterpret_cast<AVCaptureDeviceType const*>(dlsym(RTLD_DEFAULT, "AVCaptureDeviceTypeBuiltInOuterUltraWideCamera"));
+    return ptr ? *ptr : nil;
+}
+AVCaptureDeviceType getBuiltInInnerUltraWideCamera() {
+    static AVCaptureDeviceType const* ptr = reinterpret_cast<AVCaptureDeviceType const*>(dlsym(RTLD_DEFAULT, "AVCaptureDeviceTypeBuiltInInnerUltraWideCamera"));
+    return ptr ? *ptr : nil;
+}
 }
 #endif
 
@@ -212,10 +219,10 @@ CameraDeviceType deviceTypeOf(AVCaptureDeviceType type)
     if ([type isEqualToString:AVCaptureDeviceTypeBuiltInTripleCamera]) return CameraDeviceType::triple;
     if ([type isEqualToString:AVCaptureDeviceTypeExternal]) return CameraDeviceType::external;
     if (@available(iOS 27.1, *)) {
-        if (&AVCaptureDeviceTypeBuiltInOuterUltraWideCamera != nullptr && AVCaptureDeviceTypeBuiltInOuterUltraWideCamera != nil &&
-            [type isEqualToString:AVCaptureDeviceTypeBuiltInOuterUltraWideCamera]) return CameraDeviceType::outerUltraWide;
-        if (&AVCaptureDeviceTypeBuiltInInnerUltraWideCamera != nullptr && AVCaptureDeviceTypeBuiltInInnerUltraWideCamera != nil &&
-            [type isEqualToString:AVCaptureDeviceTypeBuiltInInnerUltraWideCamera]) return CameraDeviceType::innerUltraWide;
+        AVCaptureDeviceType outerType = getBuiltInOuterUltraWideCamera();
+        if (outerType != nil && [type isEqualToString:outerType]) return CameraDeviceType::outerUltraWide;
+        AVCaptureDeviceType innerType = getBuiltInInnerUltraWideCamera();
+        if (innerType != nil && [type isEqualToString:innerType]) return CameraDeviceType::innerUltraWide;
     }
     return CameraDeviceType::other;
 }
@@ -462,10 +469,12 @@ std::vector<Entry> discover()
     // application's Camera row asks the same types for a front camera
     // (Andarium's SystemCameraSource.hasFrontCamera).
     if (@available(iOS 27.1, *)) {
-        if (&AVCaptureDeviceTypeBuiltInOuterUltraWideCamera != nullptr && AVCaptureDeviceTypeBuiltInOuterUltraWideCamera != nil)
-            [types addObject:AVCaptureDeviceTypeBuiltInOuterUltraWideCamera];
-        if (&AVCaptureDeviceTypeBuiltInInnerUltraWideCamera != nullptr && AVCaptureDeviceTypeBuiltInInnerUltraWideCamera != nil)
-            [types addObject:AVCaptureDeviceTypeBuiltInInnerUltraWideCamera];
+        AVCaptureDeviceType outerType = getBuiltInOuterUltraWideCamera();
+        if (outerType != nil)
+            [types addObject:outerType];
+        AVCaptureDeviceType innerType = getBuiltInInnerUltraWideCamera();
+        if (innerType != nil)
+            [types addObject:innerType];
     }
 #endif
     AVCaptureDeviceDiscoverySession* session =
@@ -507,9 +516,11 @@ std::vector<Entry> discover()
 #if TARGET_OS_IOS
         bool ultraWide = [type isEqualToString:AVCaptureDeviceTypeBuiltInUltraWideCamera];
         if (@available(iOS 27.1, *)) {
+            AVCaptureDeviceType outerType = getBuiltInOuterUltraWideCamera();
+            AVCaptureDeviceType innerType = getBuiltInInnerUltraWideCamera();
             ultraWide = ultraWide ||
-                (&AVCaptureDeviceTypeBuiltInOuterUltraWideCamera != nullptr && AVCaptureDeviceTypeBuiltInOuterUltraWideCamera != nil && [type isEqualToString:AVCaptureDeviceTypeBuiltInOuterUltraWideCamera]) ||
-                (&AVCaptureDeviceTypeBuiltInInnerUltraWideCamera != nullptr && AVCaptureDeviceTypeBuiltInInnerUltraWideCamera != nil && [type isEqualToString:AVCaptureDeviceTypeBuiltInInnerUltraWideCamera]);
+                (outerType != nil && [type isEqualToString:outerType]) ||
+                (innerType != nil && [type isEqualToString:innerType]);
         }
         if (ultraWide) info.lens = CameraLensKind::ultraWide;
         else if ([type isEqualToString:AVCaptureDeviceTypeBuiltInTelephotoCamera]) info.lens = CameraLensKind::telephoto;

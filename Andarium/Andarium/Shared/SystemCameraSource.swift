@@ -100,9 +100,13 @@ struct SystemCameraSource: CameraAccessSource {
             .builtInWideAngleCamera, .builtInUltraWideCamera, .builtInTelephotoCamera,
             .builtInDualCamera, .builtInDualWideCamera, .builtInTripleCamera,
         ]
+        #if compiler(>=6.0) && canImport(AVFoundation)
         if #available(iOS 27.1, *) {
+            #if hasSymbol(AVCaptureDevice.DeviceType.builtInOuterUltraWideCamera)
             types += [.builtInOuterUltraWideCamera, .builtInInnerUltraWideCamera]
+            #endif
         }
+        #endif
         return !AVCaptureDevice.DiscoverySession(deviceTypes: types, mediaType: .video, position: .front)
             .devices.isEmpty
     }
