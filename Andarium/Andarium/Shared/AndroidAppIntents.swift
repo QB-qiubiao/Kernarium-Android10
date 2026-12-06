@@ -84,6 +84,7 @@ nonisolated struct AndroidAppQuery: EnumerableEntityQuery {
     }
 }
 
+#if false
 /// The system's own request to index the apps again.
 @available(iOS 27.0, *)
 extension AndroidAppQuery: IndexedEntityQuery {
@@ -99,6 +100,7 @@ extension AndroidAppQuery: IndexedEntityQuery {
         try await AndroidAppsHub.shared.writer.reindex(nil)
     }
 }
+#endif
 
 /// The error a request that names nothing Android could open ends with.
 nonisolated struct AndroidAppRequestError: Error, CustomLocalizedStringResourceConvertible {

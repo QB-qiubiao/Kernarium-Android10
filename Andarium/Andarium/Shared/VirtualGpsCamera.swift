@@ -160,21 +160,21 @@ final class VirtualLocationStore {
     }
 
     func currentFix() -> LocationFix {
-        LocationFix(
-            LocationReading(
-                timestamp: Date(),
-                latitude: latitude,
-                longitude: longitude,
-                altitude: 35.0,
-                ellipsoidalAltitude: 35.0,
-                horizontalAccuracy: 5.0,
-                verticalAccuracy: 5.0,
-                speed: 0.0,
-                speedAccuracy: 0.5,
-                course: 0.0,
-                courseAccuracy: 5.0
-            ),
-            approximate: false
+        let now = Date()
+        let nanos = Int64(now.timeIntervalSince1970 * 1_000_000_000)
+        return LocationFix(
+            utcNanoseconds: nanos,
+            latitude: latitude,
+            longitude: longitude,
+            approximate: false,
+            altitude: 35.0,
+            ellipsoidalAltitude: 35.0,
+            horizontalAccuracy: 5.0,
+            verticalAccuracy: 5.0,
+            speed: 0.0,
+            speedAccuracy: 0.5,
+            course: 0.0,
+            courseAccuracy: 5.0
         )
     }
 }

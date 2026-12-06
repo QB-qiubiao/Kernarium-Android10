@@ -512,21 +512,7 @@ final class AudioSessionObserver {
                 MainActor.assumeIsolated { body(notification) }
             })
         }
-        if #available(iOS 27.0, *) {
-            // An interruption is the session becoming inactive with an
-            // interruption context; the system's advice to resume follows
-            // as its own notification.
-            observe(AVAudioSession.didBecomeInactiveNotification) { [weak self] notification in
-                let context = notification.userInfo?[AVAudioSession.deactivationContextKey] as? AVAudioSession.DeactivationContext
-                if context?.interruptionContext != nil { self?.tell(.interruptionBegan) }
-            }
-            observe(AVAudioSession.resumptionRecommendationNotification) { [weak self] notification in
-                let context = notification.userInfo?[AVAudioSession.resumptionContextKey] as? AVAudioSession.ResumptionContext
-                self?.tell(.interruptionEnded(shouldResume: context?.recommendation == .shouldResume))
-            }
-        } else {
-            Self.observeLegacyInterruption(observe: observe, tell: tell)
-        }
+        Self.observeLegacyInterruption(observe: observe, tell: tell)
         observe(AVAudioSession.routeChangeNotification) { [weak self] notification in
             let reason = (notification.userInfo?[AVAudioSessionRouteChangeReasonKey] as? NSNumber)
                 .flatMap { AVAudioSession.RouteChangeReason(rawValue: $0.uintValue) }
