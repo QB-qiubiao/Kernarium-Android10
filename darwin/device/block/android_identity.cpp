@@ -26,7 +26,7 @@ constexpr unsigned int identitySchema = 1;
 constexpr unsigned int bluetoothSchema = 1;
 /* No identity file is larger than this; a file that is, is not one. */
 constexpr std::size_t maximumFileSize = 4096;
-constexpr unsigned int generationAttempts = 64;
+[[maybe_unused]] constexpr unsigned int generationAttempts = 64;
 
 [[noreturn]] void failWith(int error, const std::string &what)
 {
