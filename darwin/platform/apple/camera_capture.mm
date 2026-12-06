@@ -27,6 +27,13 @@
 #import <ImageIO/ImageIO.h>
 #import <UniformTypeIdentifiers/UniformTypeIdentifiers.h>
 
+#if TARGET_OS_IOS
+extern "C" {
+extern AVCaptureDeviceType const AVCaptureDeviceTypeBuiltInOuterUltraWideCamera __attribute__((weak_import));
+extern AVCaptureDeviceType const AVCaptureDeviceTypeBuiltInInnerUltraWideCamera __attribute__((weak_import));
+}
+#endif
+
 #include <TargetConditionals.h>
 #include <sys/sysctl.h>
 #include <time.h>
@@ -205,8 +212,10 @@ CameraDeviceType deviceTypeOf(AVCaptureDeviceType type)
     if ([type isEqualToString:AVCaptureDeviceTypeBuiltInTripleCamera]) return CameraDeviceType::triple;
     if ([type isEqualToString:AVCaptureDeviceTypeExternal]) return CameraDeviceType::external;
     if (@available(iOS 27.1, *)) {
-        if ([type isEqualToString:AVCaptureDeviceTypeBuiltInOuterUltraWideCamera]) return CameraDeviceType::outerUltraWide;
-        if ([type isEqualToString:AVCaptureDeviceTypeBuiltInInnerUltraWideCamera]) return CameraDeviceType::innerUltraWide;
+        if (&AVCaptureDeviceTypeBuiltInOuterUltraWideCamera != nullptr && AVCaptureDeviceTypeBuiltInOuterUltraWideCamera != nil &&
+            [type isEqualToString:AVCaptureDeviceTypeBuiltInOuterUltraWideCamera]) return CameraDeviceType::outerUltraWide;
+        if (&AVCaptureDeviceTypeBuiltInInnerUltraWideCamera != nullptr && AVCaptureDeviceTypeBuiltInInnerUltraWideCamera != nil &&
+            [type isEqualToString:AVCaptureDeviceTypeBuiltInInnerUltraWideCamera]) return CameraDeviceType::innerUltraWide;
     }
     return CameraDeviceType::other;
 }
@@ -453,9 +462,10 @@ std::vector<Entry> discover()
     // application's Camera row asks the same types for a front camera
     // (Andarium's SystemCameraSource.hasFrontCamera).
     if (@available(iOS 27.1, *)) {
-        [types addObjectsFromArray:@[
-            AVCaptureDeviceTypeBuiltInOuterUltraWideCamera, AVCaptureDeviceTypeBuiltInInnerUltraWideCamera
-        ]];
+        if (&AVCaptureDeviceTypeBuiltInOuterUltraWideCamera != nullptr && AVCaptureDeviceTypeBuiltInOuterUltraWideCamera != nil)
+            [types addObject:AVCaptureDeviceTypeBuiltInOuterUltraWideCamera];
+        if (&AVCaptureDeviceTypeBuiltInInnerUltraWideCamera != nullptr && AVCaptureDeviceTypeBuiltInInnerUltraWideCamera != nil)
+            [types addObject:AVCaptureDeviceTypeBuiltInInnerUltraWideCamera];
     }
 #endif
     AVCaptureDeviceDiscoverySession* session =
@@ -496,9 +506,11 @@ std::vector<Entry> discover()
         if ([type isEqualToString:AVCaptureDeviceTypeBuiltInWideAngleCamera]) info.lens = CameraLensKind::wide;
 #if TARGET_OS_IOS
         bool ultraWide = [type isEqualToString:AVCaptureDeviceTypeBuiltInUltraWideCamera];
-        if (@available(iOS 27.1, *))
-            ultraWide = ultraWide || [type isEqualToString:AVCaptureDeviceTypeBuiltInOuterUltraWideCamera] ||
-                [type isEqualToString:AVCaptureDeviceTypeBuiltInInnerUltraWideCamera];
+        if (@available(iOS 27.1, *)) {
+            ultraWide = ultraWide ||
+                (&AVCaptureDeviceTypeBuiltInOuterUltraWideCamera != nullptr && AVCaptureDeviceTypeBuiltInOuterUltraWideCamera != nil && [type isEqualToString:AVCaptureDeviceTypeBuiltInOuterUltraWideCamera]) ||
+                (&AVCaptureDeviceTypeBuiltInInnerUltraWideCamera != nullptr && AVCaptureDeviceTypeBuiltInInnerUltraWideCamera != nil && [type isEqualToString:AVCaptureDeviceTypeBuiltInInnerUltraWideCamera]);
+        }
         if (ultraWide) info.lens = CameraLensKind::ultraWide;
         else if ([type isEqualToString:AVCaptureDeviceTypeBuiltInTelephotoCamera]) info.lens = CameraLensKind::telephoto;
         else if (device.virtualDevice) info.lens = CameraLensKind::zoom;
@@ -522,6 +534,8 @@ std::vector<Entry> discover()
         // Vision Pro: it is unavailable there and raises), the camera keeps the mounting its sensor states, as a Mac's own
         // do.
         AVCaptureDeviceRotationCoordinator* rotation = [[AVCaptureDeviceRotationCoordinator alloc] initWithDevice:device previewLayer:nil];
+#pragma clang diagnostic push
+#pragma clang diagnostic ignored "-Wdeprecated-declarations"
         if (const auto angles = apple::rotationAnglesOf(rotation, {AVCaptureVideoOrientationPortrait, AVCaptureVideoOrientationPortraitUpsideDown,
                                                                      AVCaptureVideoOrientationLandscapeRight, AVCaptureVideoOrientationLandscapeLeft})) {
             for (std::size_t index = 0; index < angles->size(); ++index) entry.discovered.coordinatorAngles[index] = angleNumber((*angles)[index]);
@@ -529,6 +543,7 @@ std::vector<Entry> discover()
             info.sensorOrientation = entry.mounting.stated;
             info.presentationTurn = entry.mounting.presentationTurn;
         }
+#pragma clang diagnostic pop
 #endif
         entry.discovered.stated = std::uint16_t(entry.mounting.stated);
         entry.discovered.turn = std::uint16_t(entry.mounting.connectionTurn);
