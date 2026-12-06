@@ -17,9 +17,9 @@ PBXPROJ_CONTENT = """// !$*UTF8*$!
 	objects = {
 
 /* Begin PBXBuildFile section */
-		A10000000000000000000005 /* MesaEGL.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = A10000000000000000000012 /* MesaEGL.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
-		A10000000000000000000006 /* MesaGallium.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013 /* MesaGallium.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
-		A10000000000000000000008 /* KRuntime_Android_6_18_4K.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = A10000000000000000000015 /* KRuntime_Android_6_18_4K.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		C10000000000000000000005 /* MesaEGL.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = A10000000000000000000012 /* MesaEGL.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		C10000000000000000000006 /* MesaGallium.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = A10000000000000000000013 /* MesaGallium.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
+		C10000000000000000000008 /* KRuntime_Android_6_18_4K.xcframework in Embed Frameworks */ = {isa = PBXBuildFile; fileRef = A10000000000000000000015 /* KRuntime_Android_6_18_4K.xcframework */; settings = {ATTRIBUTES = (CodeSignOnCopy, RemoveHeadersOnCopy, ); }; };
 		B20000000000000000000001 /* AndariumCore in Frameworks */ = {isa = PBXBuildFile; productRef = B20000000000000000000003 /* AndariumCore */; };
 		B20000000000000000000004 /* AndariumCore in Frameworks */ = {isa = PBXBuildFile; productRef = B20000000000000000000003 /* AndariumCore */; };
 		B20000000000000000000005 /* AndariumCore in Frameworks */ = {isa = PBXBuildFile; productRef = B20000000000000000000003 /* AndariumCore */; };
@@ -61,9 +61,9 @@ PBXPROJ_CONTENT = """// !$*UTF8*$!
 			dstPath = "";
 			dstSubfolderSpec = 10;
 			files = (
-				A10000000000000000000008 /* KRuntime_Android_6_18_4K.xcframework in Embed Frameworks */,
-				A10000000000000000000005 /* MesaEGL.xcframework in Embed Frameworks */,
-				A10000000000000000000006 /* MesaGallium.xcframework in Embed Frameworks */,
+				C10000000000000000000008 /* KRuntime_Android_6_18_4K.xcframework in Embed Frameworks */,
+				C10000000000000000000005 /* MesaEGL.xcframework in Embed Frameworks */,
+				C10000000000000000000006 /* MesaGallium.xcframework in Embed Frameworks */,
 			);
 			name = "Embed Frameworks";
 			runOnlyForDeploymentPostprocessing = 0;
