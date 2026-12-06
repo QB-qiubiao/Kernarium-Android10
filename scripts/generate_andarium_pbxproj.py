@@ -489,7 +489,7 @@ PBXPROJ_CONTENT = """// !$*UTF8*$!
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "\"$SRCROOT/../Kernarium/scripts/embed-device-framework.sh\" \"$SRCROOT/../.build/kernarium-xcframeworks/KosmicKrisp.xcframework\"\n";
+			shellScript = "\\\"$SRCROOT/../Kernarium/scripts/embed-device-framework.sh\\\" \\\"$SRCROOT/../.build/kernarium-xcframeworks/KosmicKrisp.xcframework\\\"\\n";
 		};
 		A10000000000000000000041 /* Check Mac run location */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -508,7 +508,7 @@ PBXPROJ_CONTENT = """// !$*UTF8*$!
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "/usr/bin/env python3 -B \"$SRCROOT/../scripts/check-run-location.py\"\n";
+			shellScript = "/usr/bin/env python3 -B \\\"$SRCROOT/../scripts/check-run-location.py\\\"\\n";
 		};
 		A10000000000000000000042 /* Check developer artwork inputs */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -546,7 +546,7 @@ PBXPROJ_CONTENT = """// !$*UTF8*$!
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "/usr/bin/env python3 -B \"$SRCROOT/scripts/check-document-pickers.py\" \"$SRCROOT/Andarium\"\n";
+			shellScript = "/usr/bin/env python3 -B \\\"$SRCROOT/scripts/check-document-pickers.py\\\" \\\"$SRCROOT/Andarium\\\"\\n";
 		};
 		A10000000000000000000044 /* Embed UmlArm64Aot (when packaged) */ = {
 			isa = PBXShellScriptBuildPhase;
@@ -565,7 +565,7 @@ PBXPROJ_CONTENT = """// !$*UTF8*$!
 			);
 			runOnlyForDeploymentPostprocessing = 0;
 			shellPath = /bin/sh;
-			shellScript = "\"$SRCROOT/../Kernarium/scripts/embed-device-framework.sh\" --optional \"$SRCROOT/../.build/kernarium-xcframeworks/UmlArm64Aot.xcframework\"\n";
+			shellScript = "\\\"$SRCROOT/../Kernarium/scripts/embed-device-framework.sh\\\" --optional \\\"$SRCROOT/../.build/kernarium-xcframeworks/UmlArm64Aot.xcframework\\\"\\n";
 		};
 		A10000000000000000000045 /* Check embedded artifacts */ = {
 			isa = PBXShellScriptBuildPhase;
