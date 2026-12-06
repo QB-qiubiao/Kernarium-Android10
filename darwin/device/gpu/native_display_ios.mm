@@ -10,6 +10,10 @@
 #import <MetalKit/MetalKit.h>
 #import <UIKit/UIKit.h>
 
+@interface UIWindowScene (UmlCADisplayLink)
+- (CADisplayLink*)displayLinkWithTarget:(id)target selector:(SEL)selector;
+@end
+
 #include <algorithm>
 #include <atomic>
 #include <cstdint>
@@ -59,10 +63,12 @@ constexpr std::int64_t resizeSettleNanoseconds =
 [[nodiscard]] CADisplayLink* makeDisplayLink(
     UIWindowScene* scene, id target, SEL selector) noexcept
 {
-    if (@available(iOS 27.0, *))
-        return [scene displayLinkWithTarget:target selector:selector];
 #pragma clang diagnostic push
 #pragma clang diagnostic ignored "-Wdeprecated-declarations"
+    if (@available(iOS 27.0, *)) {
+        if ([scene respondsToSelector:@selector(displayLinkWithTarget:selector:)])
+            return [scene displayLinkWithTarget:target selector:selector];
+    }
     return [scene.screen displayLinkWithTarget:target selector:selector];
 #pragma clang diagnostic pop
 }
