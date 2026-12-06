@@ -35,24 +35,30 @@ jobs:
           ./dependencies/prepare.sh --product apple-gpu-vulkan-experiment
           ./dependencies/build-apple-gpu.sh --platform ios
 
-      - name: Download and install prebuilt kernel and Android 10 system image
+      - name: Download and install prebuilt kernel and Android system image
         run: |
           mkdir -p .build/kernel/artifacts
           mkdir -p .build/downloads
+          mkdir -p .build/android/releases
           cd .build/downloads
 
           echo "Downloading accepted Android kernel bundle..."
           curl -L -o android-kernel.tar.gz "https://github.com/imxieyi/Kernarium/releases/download/andarium-1.2/android-6.18-arm64-4k-order3-fix-d1.tar.gz"
           tar -xzf android-kernel.tar.gz -C ../kernel/artifacts/
 
-          echo "Downloading Android 10 (Quack ARM64 Vanilla GSI v222)..."
-          curl -L -o system-quack.img.xz "https://github.com/phhusson/treble_experimentations/releases/download/v222/system-quack-arm64-aonly-vanilla.img.xz"
-          xz -d system-quack.img.xz
+          echo "Downloading accepted LineageOS 24 system release..."
+          curl -L -o lineage24-release.tar.gz "https://github.com/imxieyi/Kernarium/releases/download/andarium-1.2/lineage24-mainline6.18-4k-20261201-los24-r33.tar.gz"
+          tar -xzf lineage24-release.tar.gz -C ../android/releases/
+
+          echo "Downloading LineageOS 24 AOT artifact..."
+          curl -L -o lineage24-aot.tar.gz "https://github.com/imxieyi/Kernarium/releases/download/andarium-1.2/lineage24-mainline6.18-4k-20261201-los24-r33-aot.tar.gz"
+          tar -xzf lineage24-aot.tar.gz -C ../android/releases/
 
           cd ../..
-          echo "Staging lightweight Android 10 system image into .build/andarium-system..."
-          python3 scripts/stage_android10_image.py \
-            --system-img .build/downloads/system-quack.img \
+          echo "Staging LineageOS 24 system image into .build/andarium-system..."
+          python3 Andarium/scripts/stage-system-image.py \
+            --release .build/android/releases/lineage24-mainline6.18-4k-20261201-los24-r33 \
+            --aot-artifact .build/android/releases/lineage24-mainline6.18-4k-20261201-los24-r33-aot \
             --output .build/andarium-system
 
       - name: Build Kernarium Android runtime

@@ -67,5 +67,13 @@
 		<string>arm64</string>
 		<string>metal</string>
 	</array>
+	<key>NSCameraUsageDescription</key>
+	<string>Andarium needs camera access for virtual and system camera features.</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>Andarium needs photo library access to choose photos for virtual camera.</string>
+	<key>NSPhotoLibraryAddUsageDescription</key>
+	<string>Andarium needs photo library access to save photos.</string>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>Andarium needs location access for virtual and system GPS location services.</string>
 </dict>
 </plist>
