@@ -204,9 +204,14 @@ final class VirtualCameraStore {
         }
     }
 
+    private var cachedPreview: UIImage?
+
     var previewImage: UIImage? {
+        if let cachedPreview { return cachedPreview }
         guard let imagePath, FileManager.default.fileExists(atPath: imagePath) else { return nil }
-        return UIImage(contentsOfFile: imagePath)
+        let loaded = UIImage(contentsOfFile: imagePath)
+        cachedPreview = loaded
+        return loaded
     }
 
     private init() {
@@ -222,48 +227,57 @@ final class VirtualCameraStore {
     }
 
     func savePhotoData(_ data: Data) -> Bool {
-        guard let image = UIImage(data: data) else { return false }
-        let normalized = normalizeOrientation(image)
-        guard let jpegData = normalized.jpegData(compressionQuality: 0.92) else { return false }
-        let url = photoStorageURL()
-        do {
-            try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
-            try jpegData.write(to: url, options: .atomic)
-            self.imagePath = url.path
-            self.isEnabled = true
-            return true
-        } catch {
-            return false
+        return autoreleasepool {
+            guard let image = UIImage(data: data) else { return false }
+            let prepared = downsampleIfNeeded(normalizeOrientation(image), maxDimension: 1920.0)
+            guard let jpegData = prepared.jpegData(compressionQuality: 0.88) else { return false }
+            let url = photoStorageURL()
+            do {
+                try FileManager.default.createDirectory(at: url.deletingLastPathComponent(), withIntermediateDirectories: true)
+                try jpegData.write(to: url, options: .atomic)
+                self.cachedPreview = prepared
+                self.imagePath = url.path
+                self.isEnabled = true
+                return true
+            } catch {
+                return false
+            }
         }
     }
 
-    /// Rotates the virtual photo 90 degrees clockwise and updates the active camera buffer.
+    /// Rotates the virtual photo 90 degrees clockwise and updates the active camera buffer safely.
     func rotateClockwise() -> Bool {
         guard let current = previewImage else { return false }
-        let rotated = rotateImage(current, byRadians: .pi / 2)
-        guard let jpegData = rotated.jpegData(compressionQuality: 0.92) else { return false }
-        let url = photoStorageURL()
-        do {
-            try jpegData.write(to: url, options: .atomic)
-            self.imagePath = url.path
-            return true
-        } catch {
-            return false
+        return autoreleasepool {
+            let rotated = rotateImageSafely(current, clockwise: true)
+            guard let jpegData = rotated.jpegData(compressionQuality: 0.88) else { return false }
+            let url = photoStorageURL()
+            do {
+                try jpegData.write(to: url, options: .atomic)
+                self.cachedPreview = rotated
+                self.imagePath = url.path
+                return true
+            } catch {
+                return false
+            }
         }
     }
 
-    /// Rotates the virtual photo 90 degrees counter-clockwise and updates the active camera buffer.
+    /// Rotates the virtual photo 90 degrees counter-clockwise and updates the active camera buffer safely.
     func rotateCounterClockwise() -> Bool {
         guard let current = previewImage else { return false }
-        let rotated = rotateImage(current, byRadians: -.pi / 2)
-        guard let jpegData = rotated.jpegData(compressionQuality: 0.92) else { return false }
-        let url = photoStorageURL()
-        do {
-            try jpegData.write(to: url, options: .atomic)
-            self.imagePath = url.path
-            return true
-        } catch {
-            return false
+        return autoreleasepool {
+            let rotated = rotateImageSafely(current, clockwise: false)
+            guard let jpegData = rotated.jpegData(compressionQuality: 0.88) else { return false }
+            let url = photoStorageURL()
+            do {
+                try jpegData.write(to: url, options: .atomic)
+                self.cachedPreview = rotated
+                self.imagePath = url.path
+                return true
+            } catch {
+                return false
+            }
         }
     }
 
@@ -271,6 +285,7 @@ final class VirtualCameraStore {
         if let imagePath {
             try? FileManager.default.removeItem(atPath: imagePath)
         }
+        self.cachedPreview = nil
         self.imagePath = nil
         self.isEnabled = false
     }
@@ -292,27 +307,51 @@ final class VirtualCameraStore {
         return base.appendingPathComponent("VirtualCamera/virtual_camera_photo.jpg")
     }
 
-    private func normalizeOrientation(_ image: UIImage) -> UIImage {
-        if image.imageOrientation == .up { return image }
+    private func downsampleIfNeeded(_ image: UIImage, maxDimension: CGFloat = 1920.0) -> UIImage {
+        let size = image.size
+        let maxSide = max(size.width, size.height)
+        guard maxSide > maxDimension else { return image }
+        let ratio = maxDimension / maxSide
+        let targetSize = CGSize(width: max(1.0, floor(size.width * ratio)), height: max(1.0, floor(size.height * ratio)))
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1.0
-        return UIGraphicsImageRenderer(size: image.size, format: format).image { _ in
-            image.draw(in: CGRect(origin: .zero, size: image.size))
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: targetSize, format: format).image { _ in
+            image.draw(in: CGRect(origin: .zero, size: targetSize))
         }
     }
 
-    private func rotateImage(_ image: UIImage, byRadians radians: CGFloat) -> UIImage {
-        var newSize = CGRect(origin: .zero, size: image.size)
-            .applying(CGAffineTransform(rotationAngle: radians)).integral.size
-        newSize.width = floor(abs(newSize.width))
-        newSize.height = floor(abs(newSize.height))
+    private func normalizeOrientation(_ image: UIImage) -> UIImage {
+        let downsampled = downsampleIfNeeded(image, maxDimension: 1920.0)
+        if downsampled.imageOrientation == .up { return downsampled }
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        format.opaque = true
+        return UIGraphicsImageRenderer(size: downsampled.size, format: format).image { _ in
+            downsampled.draw(in: CGRect(origin: .zero, size: downsampled.size))
+        }
+    }
 
-        let renderer = UIGraphicsImageRenderer(size: newSize)
+    private func rotateImageSafely(_ image: UIImage, clockwise: Bool) -> UIImage {
+        let prepared = downsampleIfNeeded(image, maxDimension: 1920.0)
+        let newSize = CGSize(width: prepared.size.height, height: prepared.size.width)
+        let radians: CGFloat = clockwise ? (.pi / 2.0) : (-.pi / 2.0)
+
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1.0
+        format.opaque = true
+
+        let renderer = UIGraphicsImageRenderer(size: newSize, format: format)
         return renderer.image { context in
             let cgContext = context.cgContext
-            cgContext.translateBy(x: newSize.width / 2, y: newSize.height / 2)
+            cgContext.translateBy(x: newSize.width / 2.0, y: newSize.height / 2.0)
             cgContext.rotate(by: radians)
-            image.draw(in: CGRect(x: -image.size.width / 2, y: -image.size.height / 2, width: image.size.width, height: image.size.height))
+            prepared.draw(in: CGRect(
+                x: -prepared.size.width / 2.0,
+                y: -prepared.size.height / 2.0,
+                width: prepared.size.width,
+                height: prepared.size.height
+            ))
         }
     }
 }
@@ -336,6 +375,7 @@ struct VirtualGpsCameraSection: View {
     @State private var latText: String = ""
     @State private var lonText: String = ""
     @State private var appliedMessage: String = ""
+    @State private var isRotating: Bool = false
 
     var body: some View {
         Section {
@@ -416,22 +456,34 @@ struct VirtualGpsCameraSection: View {
 
                     HStack(spacing: 12) {
                         Button {
-                            if cameraStore.rotateClockwise() {
-                                appliedMessage = "已顺时针旋转90°"
+                            guard !isRotating else { return }
+                            isRotating = true
+                            Task {
+                                defer { isRotating = false }
+                                if cameraStore.rotateClockwise() {
+                                    appliedMessage = "已顺时针旋转90°"
+                                }
                             }
                         } label: {
                             Label("顺时针90°", systemImage: "rotate.right")
                         }
                         .buttonStyle(.bordered)
+                        .disabled(isRotating)
 
                         Button {
-                            if cameraStore.rotateCounterClockwise() {
-                                appliedMessage = "已逆时针旋转90°"
+                            guard !isRotating else { return }
+                            isRotating = true
+                            Task {
+                                defer { isRotating = false }
+                                if cameraStore.rotateCounterClockwise() {
+                                    appliedMessage = "已逆时针旋转90°"
+                                }
                             }
                         } label: {
                             Label("逆时针90°", systemImage: "rotate.left")
                         }
                         .buttonStyle(.bordered)
+                        .disabled(isRotating)
                     }
                 }
                 .padding(.vertical, 4)

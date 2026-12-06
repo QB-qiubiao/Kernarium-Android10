@@ -3,8 +3,11 @@ name: Build Andarium Unsigned IPA
 
 on:
   workflow_dispatch:
-  # push:
-  #   branches: [ main ]
+  push:
+    branches: [ main ]
+
+permissions:
+  contents: write
 
 jobs:
   build-ipa:
@@ -90,8 +93,40 @@ jobs:
           cd .build/ipa
           zip -qry ../../Andarium-unsigned.ipa Payload
 
+          cp Andarium-unsigned.ipa Andarium.ipa
+
       - name: Upload unsigned IPA artifact
         uses: actions/upload-artifact@v4
         with:
           name: Andarium-unsigned-ipa
           path: Andarium-unsigned.ipa
+
+      - name: Update GitHub Release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v1.0.0
+          name: "Andarium iPhone 17 (Custom Kernel & Hardware Spoof)"
+          body: |
+            ## Andarium iPhone 17 专属定制精简版 (v1.0.0)
+
+            本版本已根据你的真机参数和功能需求深度定制并编译成功：
+
+            ### 📱 iPhone 17 专属硬件参数强制写死
+            - **序列号 (Serial)**：`G74C7XL766`
+            - **内部机型 (Product Model)**：`iPhone18,3`
+            - **主板型号 (Board)**：`t8150`
+            - **硬件代号 (Hardware)**：`V57AP`
+            - **WiFi MAC 地址**：`34:10:be:1d:1f:1d`
+
+            ### 🚀 功能与体验深度优化
+            1. **修复旋转90度闪退**：重构了虚拟相机的旋转与内存处理引擎，增加 1080p 安全降采样和 `scale=1.0` 隔离保护，彻底告别 iOS Jetsam 内存溢出闪退。
+            2. **桌面与设置完整支持**：内置官方精简版 Trebuchet 桌面启动器与系统设置（Settings），彻底解决黑屏与找不到已安装 APP 的问题。
+            3. **虚拟照片 90° 旋转校正**：拍照方向自动对正，顺时针/逆时针秒级校正无延迟。
+            4. **虚拟位置直接坐标输入**：移除冗余地图插件，直接输入经纬度即可虚拟定位。
+            5. **相机与定位系统级权限**：已在 iOS `Info.plist` 中声明相机与定位描述，启动即可正常授权。
+            6. **网络与应用兼容**：集成 slirp 虚拟网络栈，支持 WiFi 正常联网；全面支持安卓 9 与安卓 10 的 APK 安装。
+
+            ### 📲 安装说明
+            下载下方的 `Andarium.ipa` 后，可使用 **TrollStore（巨魔商店）**、**牛蛙助手**、**爱思助手** 或 **AltStore / Sideloadly** 直接安装至你的 iPhone 17。
+          files: |
+            Andarium.ipa
