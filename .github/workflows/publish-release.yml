@@ -22,8 +22,11 @@ jobs:
           github-token: ${{ secrets.GITHUB_TOKEN }}
           path: ./release-files
 
-      - name: List downloaded files
-        run: ls -lh ./release-files
+      - name: Rename IPA
+        run: |
+          ls -lh ./release-files
+          mv ./release-files/*.ipa ./release-files/Andarium.ipa
+          ls -lh ./release-files
 
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
